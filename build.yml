@@ -1,0 +1,19 @@
+name: build
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          clang -dynamiclib -arch arm64 \
+            -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
+            -miphoneos-version-min=14.0 \
+            -framework Foundation -framework Intents \
+            -o SiriFix.dylib SiriFix.m
+          codesign -f -s - SiriFix.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SiriFix
+          path: SiriFix.dylib
