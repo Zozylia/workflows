@@ -2,33 +2,43 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-// Хук метода assertThisProcessHasSiriEntitlement
-static void hooked_assertThisProcessHasSiriEntitlement(id self, SEL _cmd) {
-    // Просто ничего не делаем — краш больше не происходит
-    // NSLog(@"[SiriFix] Bypassed assertThisProcessHasSiriEntitlement");
+static void doNothing(id self, SEL _cmd) {
+    // пусто
 }
 
-__attribute__((constructor))
-static void siriFixInit(void) {
-    @autoreleasepool {
-        Class cls = objc_getClass("INPreferences");
-        if (!cls) {
-            // NSLog(@"[SiriFix] INPreferences class not found");
-            return;
-        }
+static void forceHook(void) {
+    Class cls = objc_getClass("INPreferences");
+    if (!cls) return;
 
-        // Instance method
-        Method instanceMethod = class_getInstanceMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
-        if (instanceMethod) {
-            method_setImplementation(instanceMethod, (IMP)hooked_assertThisProcessHasSiriEntitlement);
-        }
-
-        // Class method (на всякий случай)
-        Method classMethod = class_getClassMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
-        if (classMethod) {
-            method_setImplementation(classMethod, (IMP)hooked_assertThisProcessHasSiriEntitlement);
-        }
-
-        // NSLog(@"[SiriFix] Successfully hooked INPreferences");
+    // Instance method
+    Method m1 = class_getInstanceMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
+    if (m1) {
+        method_setImplementation(m1, (IMP)doNothing);
     }
+
+    // Class method
+    Method m2 = class_getClassMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
+    if (m2) {
+        method_setImplementation(m2, (IMP)doNothing);
+    }
+
+    // На некоторых версиях iOS метод может быть с подчёркиванием
+    Method m3 = class_getInstanceMethod(cls, NSSelectorFromString(@"_assertThisProcessHasSiriEntitlement"));
+    if (m3) {
+        method_setImplementation(m3, (IMP)doNothing);
+    }
+}
+
+// Запускаем как можно раньше
+__attribute__((constructor))
+static void earlyInit(void) {
+    forceHook();
+}
+
+// И ещё раз чуть позже (на случай если класс ещё не загрузился)
+__attribute__((constructor))
+static void lateInit(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        forceHook();
+    });
 }
