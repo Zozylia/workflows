@@ -1,56 +1,73 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 
-@interface FakeINPreferences : NSObject
-+ (id)sharedPreferences;
-+ (NSInteger)siriAuthorizationStatus;
-+ (void)requestSiriAuthorization:(id)handler;
-- (void)assertThisProcessHasSiriEntitlement;
-@end
+#pragma mark - Dummy implementations
 
-@implementation FakeINPreferences
+static void doNothing(id self, SEL _cmd) {}
 
-+ (id)sharedPreferences {
-    return nil; // или [FakeINPreferences new]
+static NSInteger alwaysAuthorized(id self, SEL _cmd) {
+    return 3; // INSiriAuthorizationStatusAuthorized
 }
 
-+ (NSInteger)siriAuthorizationStatus {
-    return 3; // Authorized
-}
-
-+ (void)requestSiriAuthorization:(id)handler {
+static void fakeRequestAuthorization(id self, SEL _cmd, id handler) {
     if (handler) {
         void (^block)(NSInteger) = handler;
         block(3);
     }
 }
 
-- (void)assertThisProcessHasSiriEntitlement {
-    // ничего
+static id returnNil(id self, SEL _cmd) {
+    return nil;
 }
 
-@end
+#pragma mark - Hooking
 
-static void swizzle(Class origClass, SEL origSel, Class newClass, SEL newSel) {
-    Method origMethod = class_getClassMethod(origClass, origSel);
-    Method newMethod = class_getClassMethod(newClass, newSel);
-    if (origMethod && newMethod) {
-        method_exchangeImplementations(origMethod, newMethod);
-    }
-}
-
-__attribute__((constructor))
-static void init(void) {
+static void applyHooks(void) {
     Class cls = objc_getClass("INPreferences");
     if (!cls) return;
 
-    // Подменяем критичные методы
-    swizzle(cls, @selector(siriAuthorizationStatus), [FakeINPreferences class], @selector(siriAuthorizationStatus));
-    swizzle(cls, @selector(requestSiriAuthorization:), [FakeINPreferences class], @selector(requestSiriAuthorization:));
+    // 1. assertThisProcessHasSiriEntitlement (instance + class + private)
+    Method m1 = class_getInstanceMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
+    if (m1) method_setImplementation(m1, (IMP)doNothing);
 
-    // assert
-    Method assertM = class_getInstanceMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
-    if (assertM) {
-        method_setImplementation(assertM, class_getMethodImplementation([FakeINPreferences class], @selector(assertThisProcessHasSiriEntitlement)));
-    }
+    Method m2 = class_getClassMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
+    if (m2) method_setImplementation(m2, (IMP)doNothing);
+
+    Method m3 = class_getInstanceMethod(cls, NSSelectorFromString(@"_assertThisProcessHasSiriEntitlement"));
+    if (m3) method_setImplementation(m3, (IMP)doNothing);
+
+    // 2. siriAuthorizationStatus
+    Method m4 = class_getClassMethod(cls, @selector(siriAuthorizationStatus));
+    if (m4) method_setImplementation(m4, (IMP)alwaysAuthorized);
+
+    Method m5 = class_getInstanceMethod(cls, @selector(siriAuthorizationStatus));
+    if (m5) method_setImplementation(m5, (IMP)alwaysAuthorized);
+
+    // 3. requestSiriAuthorization:
+    Method m6 = class_getClassMethod(cls, @selector(requestSiriAuthorization:));
+    if (m6) method_setImplementation(m6, (IMP)fakeRequestAuthorization);
+
+    // 4. sharedPreferences (часто именно через него всё начинается)
+    Method m7 = class_getClassMethod(cls, @selector(sharedPreferences));
+    if (m7) method_setImplementation(m7, (IMP)returnNil);
+}
+
+#pragma mark - Early + Late constructors
+
+__attribute__((constructor))
+static void earlyInit(void) {
+    applyHooks();
+}
+
+// Ещё раз через 0.1 сек и на main queue
+__attribute__((constructor))
+static void lateInit(void) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        applyHooks();
+    });
+    
+    dispatch_async(dispatch_get_main_queue(), ^{
+        applyHooks();
+    });
 }
