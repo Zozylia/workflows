@@ -1,33 +1,41 @@
-# .github/workflows/build.yml
-name: Build VKSiriFix
+name: Build SiriFix dylib
 
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - 'SiriFix.m'
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Build dylib
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      - name: Build dylib (arm64)
         run: |
           clang -dynamiclib \
-            -arch arm64 \
-            -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
-            -framework Intents -framework Foundation \
-            SiriFix.m -o VKSiriFix.dylib
+                -arch arm64 \
+                -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
+                -miphoneos-version-min=14.0 \
+                -framework Foundation \
+                -fobjc-arc \
+                -O2 \
+                SiriFix.m \
+                -o SiriFix.dylib
 
-      - name: Ad-hoc sign
-        run: |
-          brew install ldid
-          ldid -S VKSiriFix.dylib
+          echo "=== Built successfully ==="
+          file SiriFix.dylib
+          ls -lh SiriFix.dylib
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VKSiriFix
-          path: VKSiriFix.dylib
+          name: SiriFix-dylib
+          path: SiriFix.dylib
