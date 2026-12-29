@@ -1,44 +1,56 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
-#import <objc/message.h>
 
-static void doNothing(id self, SEL _cmd) {
-    // пусто
+@interface FakeINPreferences : NSObject
++ (id)sharedPreferences;
++ (NSInteger)siriAuthorizationStatus;
++ (void)requestSiriAuthorization:(id)handler;
+- (void)assertThisProcessHasSiriEntitlement;
+@end
+
+@implementation FakeINPreferences
+
++ (id)sharedPreferences {
+    return nil; // или [FakeINPreferences new]
 }
 
-static void forceHook(void) {
++ (NSInteger)siriAuthorizationStatus {
+    return 3; // Authorized
+}
+
++ (void)requestSiriAuthorization:(id)handler {
+    if (handler) {
+        void (^block)(NSInteger) = handler;
+        block(3);
+    }
+}
+
+- (void)assertThisProcessHasSiriEntitlement {
+    // ничего
+}
+
+@end
+
+static void swizzle(Class origClass, SEL origSel, Class newClass, SEL newSel) {
+    Method origMethod = class_getClassMethod(origClass, origSel);
+    Method newMethod = class_getClassMethod(newClass, newSel);
+    if (origMethod && newMethod) {
+        method_exchangeImplementations(origMethod, newMethod);
+    }
+}
+
+__attribute__((constructor))
+static void init(void) {
     Class cls = objc_getClass("INPreferences");
     if (!cls) return;
 
-    // Instance method
-    Method m1 = class_getInstanceMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
-    if (m1) {
-        method_setImplementation(m1, (IMP)doNothing);
+    // Подменяем критичные методы
+    swizzle(cls, @selector(siriAuthorizationStatus), [FakeINPreferences class], @selector(siriAuthorizationStatus));
+    swizzle(cls, @selector(requestSiriAuthorization:), [FakeINPreferences class], @selector(requestSiriAuthorization:));
+
+    // assert
+    Method assertM = class_getInstanceMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
+    if (assertM) {
+        method_setImplementation(assertM, class_getMethodImplementation([FakeINPreferences class], @selector(assertThisProcessHasSiriEntitlement)));
     }
-
-    // Class method
-    Method m2 = class_getClassMethod(cls, @selector(assertThisProcessHasSiriEntitlement));
-    if (m2) {
-        method_setImplementation(m2, (IMP)doNothing);
-    }
-
-    // На некоторых версиях iOS метод может быть с подчёркиванием
-    Method m3 = class_getInstanceMethod(cls, NSSelectorFromString(@"_assertThisProcessHasSiriEntitlement"));
-    if (m3) {
-        method_setImplementation(m3, (IMP)doNothing);
-    }
-}
-
-// Запускаем как можно раньше
-__attribute__((constructor))
-static void earlyInit(void) {
-    forceHook();
-}
-
-// И ещё раз чуть позже (на случай если класс ещё не загрузился)
-__attribute__((constructor))
-static void lateInit(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        forceHook();
-    });
 }
